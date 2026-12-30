@@ -1,7 +1,7 @@
 /*
  * \brief Source file for JbdBms class
  * \author rahmaevao and boboxx
- * \version 0.31
+ * \version 0.32
  * \date July 2026
  */
 
@@ -34,8 +34,10 @@ bool JbdBms::readBmsData(){
 	uint8_t responce[BMS_LEN_RESPONCE] = {0x0};
 
 	sendReqBasicMessage();
-	delay(50);
-	readResponce(responce);
+	delay(150);
+	if (!readResponce(responce)){
+		return false;
+	}
 
 	if (checkCheckSumRecieve(responce) == true) {
 		parseReqBasicMessage(responce);
@@ -53,14 +55,21 @@ bool JbdBms::readPackData(){
 	uint8_t responce[BMS_LEN_RESPONCE] = {0x0};
 
 	sendCellMessage();
-	delay(50);
-	readResponce(responce);
+	delay(150);
+	if (!readResponce(responce)){
+		return false;
+	}
 
 	if (checkCheckSumRecieve(responce) == true) {
 		parseReqPackMessage(responce);
 	} else {
 		return false;
 	}
+	return true;
+}
+
+bool JbdBms::readBmsVersion(){
+	sendVersionMessage();
 	return true;
 }
 
@@ -122,20 +131,28 @@ void JbdBms::sendCellMessage(){
 	m_port->write(reqMessage, 7);
 }
 
-void JbdBms::parseReqBasicMessage(uint8_t * t_message){
-	//10mV
-	m_voltage = (float)convertTwoIntsToUint16(t_message[4], t_message[5])/100;
-	//10mA
-	m_current = ((float)convertTwoIntsToInt16(t_message[6], t_message[7])) * 10;
-	//10mAh
-	m_residualcap = (float)convertTwoIntsToUint16(t_message[8], t_message[9]) / 100.0;
-	m_chargePercentage = t_message[23];
-	m_mosfet = t_message[24];
-	m_protectionState = ((float)convertTwoIntsToUint16(t_message[20], t_message[21]));
-	m_cycle = ((float)convertTwoIntsToUint16(t_message[12], t_message[13]));
-	m_Temp1 = (((float)convertTwoIntsToUint16(t_message[27], t_message[28])) - 2731) / 10.00f;
-	m_Temp2 = (((float)convertTwoIntsToUint16(t_message[29], t_message[30])) - 2731) / 10.00f;
+void JbdBms::sendVersionMessage(){
+	while(m_port->available()) m_port->read();
+	uint8_t reqMessage[] = { 0xDD, 0xA5, 0x05, 0x00, 0xFF, 0xFB, 0x77 };
+	m_port->write(reqMessage, 7);
+}
 
+void JbdBms::parseReqBasicMessage(uint8_t * t_message){
+	if (t_message[3] == 0x24){
+		//10mV
+		m_voltage = (float)convertTwoIntsToUint16(t_message[4], t_message[5])/100;
+		//10mA
+		m_current = ((float)convertTwoIntsToInt16(t_message[6], t_message[7])) * 10;
+		//10mAh
+		m_residualcap = (float)convertTwoIntsToUint16(t_message[8], t_message[9]) / 100.0;
+		m_chargePercentage = t_message[23];
+		m_mosfet = t_message[24];
+		m_protectionState = ((float)convertTwoIntsToUint16(t_message[20], t_message[21]));
+		m_cycle = ((float)convertTwoIntsToUint16(t_message[12], t_message[13]));
+		m_Temp1 = (((float)convertTwoIntsToUint16(t_message[27], t_message[28])) - 2731) / 10.00f;
+		m_Temp2 = (((float)convertTwoIntsToUint16(t_message[29], t_message[30])) - 2731) / 10.00f;
+	}
+}
 
 void JbdBms::parseReqPackMessage(uint8_t * t_message){ //packCellInfoStruct * t_packCellInfo){
 	uint16_t _cellSum = 0;
@@ -170,19 +187,26 @@ bool JbdBms::readResponce(uint8_t *t_outMessage){
 	uint32_t statrTime = millis();
 	uint8_t thisByte;
 	while (i <= BMS_LEN_RESPONCE - 1) {
-		if (abs((millis() - statrTime) > getMaxTimeout())) {
+		if ((uint32_t)((millis() - statrTime) > getMaxTimeout())) {
 			return false;
 		}
 		if (m_port->available() > 0) {
-			// if (Serial2.available() > 0) {
 			thisByte = m_port->read();
-			// uint8_t thisByte = Serial2.read();
 			if (thisByte == 0xDD) {
 				findBeginByte = true;
 			}
 			if (findBeginByte) {
 				t_outMessage[i] = thisByte;
 				i++;
+				if (i >= 4){
+					uint8_t dataLength = t_outMessage[3];
+					if (dataLength > BMS_LEN_RESPONCE -7){
+						return false;
+					}
+					if (i == dataLength + 7){
+						return thisByte == 0x77;
+					}
+				}
 			}
 			statrTime = millis();
 		}
