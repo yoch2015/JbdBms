@@ -10,6 +10,9 @@ void setup()
 
 void loop()
 {
+  myBms.readBmsVersion();
+  delay(200);
+  
   if (myBms.readBmsData() == true)
   {
     Serial.print("This capacity: ");
